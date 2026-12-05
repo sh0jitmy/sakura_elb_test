@@ -1,5 +1,5 @@
 <!--
-Copyright 2026 [Copyright Holder]
+Copyright 2026 sh0jitmy
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -13,12 +13,12 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-Author: [YOUR_NAME]
+Author: sh0jitmy
 -->
 
 # System Architecture & Technical Specifications
 
-本書は、`go_template` のシステム全体アーキテクチャ、コンポーネント構成、データフロー、およびテスト階層について詳述します。
+本書は、`sakura_elb_test` のパッケージ構成、レイヤー依存境界、およびエンハンスドロードバランサ（ProxyLB）API テスト実行フローについて詳述します。
 
 ---
 
@@ -26,112 +26,78 @@ Author: [YOUR_NAME]
 
 ```mermaid
 graph TD
-    Client["Browser / HTMX Client"]
-    APIClient["API Client / Third-party"]
+    CLI["cmd/sakura-elb-test (CLI: run / list / inspect / cleanup)"]
+    AccTest["tests/acceptance (go test TESTACC=1)"]
 
-    subgraph "Application Stack"
-        WebSrv["cmd/web or cmd/app web (Standalone HTMX UI Server)"]
-        CoreSrv["cmd/app server (Secure REST API Server)"]
-
-        subgraph "Internal Packages (depguard enforced)"
-            WebPkg["internal/web (HTMX Handlers, API Handlers, SSG Engine, Embedded Assets)"]
-            SvcPkg["internal/service (Auth & Business Logic)"]
-            DBPkg["internal/database (ent ORM Client, Backup & Restore, Retention Cleaner)"]
-            VerPkg["internal/version (Version, Commit, Date)"]
-        end
+    subgraph "Internal Packages (depguard enforced)"
+        SvcPkg["internal/service (Runner, Manager, SecureJSONHandler)"]
+        ClientPkg["internal/client (saclient + iaas.NewProxyLBOp / fake)"]
+        CertPkg["internal/certutil (RSA-2048 Ephemeral X.509 Generator)"]
+        DomainPkg["internal/domain (TestConfig, SuiteName, SuiteReport)"]
+        VerPkg["internal/version (Version, Commit, Date)"]
     end
 
-    subgraph "Persistence Layer"
-        SQLite["SQLite (CGO-free WAL)"]
-        Postgres["PostgreSQL (Production)"]
-        Backups["Backup Archives (*.tar.gz, SHA256 Manifest Verified)"]
+    subgraph "Sakura Cloud SDK & Targets"
+        SDK["sacloud-sdk-go (api/iaas + common/saclient)"]
+        RealAPI["Sakura Cloud Enhanced Load Balancer API"]
+        FakeAPI["sacloud-sdk-go api/iaas/fake (In-Memory Driver)"]
     end
 
-    subgraph "Observability Layer"
-        VM["VictoriaMetrics (TSDB)"]
-        Grafana["Grafana Dashboard"]
-    end
+    CLI --> SvcPkg
+    CLI --> ClientPkg
+    CLI --> DomainPkg
+    CLI --> VerPkg
 
-    Client -->|HTTP / HTMX Polling| WebSrv
-    APIClient -->|REST API / Bearer Auth| CoreSrv
-    WebSrv --> WebPkg
-    CoreSrv --> DBPkg
-    CoreSrv --> WebPkg
-    WebPkg --> SvcPkg
-    WebPkg --> DBPkg
+    AccTest --> SvcPkg
+    AccTest --> ClientPkg
+    AccTest --> DomainPkg
 
-    DBPkg -->|Reads / Writes| SQLite
-    DBPkg -->|Reads / Writes| Postgres
-    DBPkg -->|VACUUM & Export| Backups
+    SvcPkg --> DomainPkg
+    SvcPkg --> CertPkg
+    SvcPkg -->|iaas.ProxyLBAPI interface| SDK
 
-    VM -->|Scrape /metrics| CoreSrv
-    Grafana -->|PromQL Query| VM
-    Grafana -->|Direct SQL Query| Postgres
+    ClientPkg --> SDK
+    ClientPkg --> VerPkg
+    SDK -->|HTTPS + Auth| RealAPI
+    SDK -->|ELB_TEST_USE_FAKE=1| FakeAPI
 ```
 
 ---
 
 ## 2. コアコンポーネント設計
 
-### 2.1 エントリーポイント構成 (マルチバイナリ & サブコマンド)
-- **`cmd/app`**:
-  - `server`: コア REST API サーバー起動（TLS、自動証明書、Bearer 認証、バックアップ/リストア API、pprof、Prometheus Exporter）。
-  - `web`: スタンドアロン HTMX Web ダッシュボードの起動（または `--ssg-export` による静的サイト出力）。
-- **`cmd/web`**:
-  - Web ダッシュボード専用の独立したバイナリ。Air-gapped 環境やフロントエンド独立コンテナデプロイに最適。
+### 2.1 ドメイン層 (`internal/domain`)
+- **責務**: テスト設定（`TestConfig`）・スイート定義（`SuiteName`）・実行レポート（`SuiteReport`, `StepResult`）を保持する純粋なドメイン層。
+- **依存境界 (`depguard`)**: `net/http` や `sacloud-sdk-go` に一切依存せず、設定バリデーション（リージョン・CPS プラン・IPv4 アドレス・タイムアウト・証明書整合性）とレポート集計のみを担当。
 
-### 2.2 スタンドアロン HTMX フロントエンド & SSG (`internal/web`)
-- **`//go:embed` 組み込み**:
-  - `internal/web/static/`: HTMX ライブラリ (`htmx.min.js`)、モダンなダークモード CSS (`dashboard.css`) を内包。
-  - `internal/web/templates/`: コンポーネント分割された `html/template` 群。
-- **Hypermedia-Driven レンダリング**:
-  - システムリソースメトリクス（CPU、メモリ、Goroutine数）の 5 秒周期ポーリング。
-  - バックアップ作成ボタン押下時のインプレース部分更新（リアルタイム追加）。
-- **SSG (Static Site Generation)**:
-  - `ExportStaticSite` により、サーバープロセスを起動せずとも同一テンプレートから静的 HTML とアセットを出力。GitHub Pages への公開やオフライン監査用ダッシュボードとして利用可能。
+### 2.2 クライアント初期化層 (`internal/client`)
+- **責務**: `github.com/sacloud/sacloud-sdk-go/common/saclient` を通じて認証情報（`SAKURA_PROFILE` / `SAKURA_ACCESS_TOKEN` / Service Principal および `SAKURACLOUD_*` / `USACLOUD_*` 互換）と通信設定（タイムアウト・リトライ・レート制限・CA 証明書・トレース）を読み込み、`iaas.NewProxyLBOp(caller)` を構築。
+- **エンドポイント＆デフォルトゾーンの並行安全な適用**: `sa.EndpointConfig()` で解決された `Endpoints["iaas"]`（`SAKURA_ENDPOINTS_IAAS`）→ `APIRootURL`（`SAKURA_API_ROOT_URL` / `SAKURACLOUD_API_ROOT_URL` / `--api-root-url`）および `DefaultZone`（`SAKURA_DEFAULT_ZONE`）を、グローバル変数を書き換えずに `endpointRewritingCaller`（`iaas.APICaller` ラッパー）経由でリクエスト URL へ反映。
+- **Fake 切替**: `Options.UseFake = true` の場合は `api/iaas/fake.NewProxyLBOp()` を返却し、認証・課金なしでの動作確認を可能にする。
 
-### 2.3 データベース信頼性・ガバナンス層 (`internal/database`)
-- **DSN 自動最適化**:
-  - SQLite 接続時に `foreign_keys(1)`, `journal_mode(WAL)`, `busy_timeout(5000)` を自動補正。
-  - ファイルベース SQLite の親ディレクトリ未存在時に自動 `os.MkdirAll` を実行し、起動失敗を防止。
-- **改変検知バックアップ (`CreateBackupArchive`)**:
-  - SQLite の安全なスナップショットを抽出し、テーブル別 JSON とマニフェスト（SHA256 チェックサム、レコード数、タイムスタンプ）を `tar.gz` アーカイブ化。
-- **トランザクション復元 (`RestoreBackupArchive`)**:
-  - アーカイブ展開後、SHA256 ハッシュを検証。改変・破損が検知された場合は即座にアボート。
-  - 単一トランザクション内でテーブルデータを全置換し、失敗時は自動ロールバック。
-- **保持期間クリーナー (`PurgeExpiredRecords`)**:
-  - 指定保持日数（`retentionDays`）を超過した古いバックアップファイルおよび時系列レコードを自動パージ。
+### 2.3 テスト実行＆管理サービス層 (`internal/service`)
+- **`Runner` (`runner.go`)**: `iaas.ProxyLBAPI` インターフェースに対して 4 つのテストスイート（`crud`, `settings`, `cert`, `monitor`）を実行。
+  - 各スイートで作成した ProxyLB リソースは `context.WithoutCancel` による `defer` クリーンアップで確実に削除（`KeepOnFailure=true` 時は失敗時のみ調査用に保持）。
+- **`Manager` (`manager.go`)**: CLI の `list` / `inspect` / `cleanup` サブコマンドを支える運用サービス。
+  - `Inspect` では秘密鍵を返さず証明書の非機密メタデータ（CommonName / AltNames / EndDate）のみを抽出。
+  - `Cleanup` では誤削除防止のためタグまたはプレフィックスの指定を必須とし、デフォルトをドライラン（`dryRun=true`）としている。
+- **`SecureJSONHandler` (`logging.go`)**: `log/slog` 出力時に `token`, `secret`, `private_key`, `origin_guard` 等の機密キーを自動マスキング。
 
-### 2.4 オブザーバビリティスタック (`deploy/`)
-- **VictoriaMetrics & Prometheus**:
-  - OpenTelemetry メトリクスおよび標準 Go ランタイムメトリクスを 5 秒間隔で収集。
-- **Grafana 自動プロビジョニング**:
-  - データソース (`deploy/grafana/provisioning/datasources/datasources.yaml`) とダッシュボード (`deploy/grafana/provisioning/dashboards/dashboards.yaml`, `deploy/grafana/dashboards/overview.json`) をマウントするだけで即時起動。
+### 2.4 証明書ユーティリティ (`internal/certutil`)
+- **責務**: 標準ライブラリ（`crypto/rsa`, `crypto/x509`, `encoding/pem`）のみでテスト用の一時 RSA-2048 自己署名 X.509 証明書を生成し、`SetCertificates` / `GetCertificates` / `DeleteCertificates` テストを外部ツール非依存で完結させる。
 
-### 2.5 ビジネスロジック層 (`internal/service`) と静的依存境界 (`depguard`)
-- **`internal/service`**:
-  - ユーザー認証や業務ロジックを HTTP トランスポート層（`gin`, `net/http`, `internal/web`）および DB 接続初期化層（`internal/database`）から分離して実装。
-- **静的依存境界強制 (`.golangci.yml` `depguard`)**:
-  - `make lint` 実行時に `internal/service`・`internal/database`・`internal/domain` 間の禁止依存や非推奨パッケージ（`io/ioutil`, `github.com/pkg/errors`）の混入を自動検知・阻止。
+### 2.5 エントリーポイントと受け入れテスト
+- **`cmd/sakura-elb-test`**: `urfave/cli/v2` ベースの単一 CLI バイナリ。`run` / `list` / `inspect` / `cleanup` の 4 サブコマンドと `--json` 構造化出力を提供。
+- **`tests/acceptance/proxylb_acceptance_test.go`**: `TESTACC=1` で有効化される Go 標準 `testing` ベースの受け入れテストスイート。
 
 ---
 
-## 3. 多層 E2E テストフレームワーク
+## 3. テスト階層
 
-```mermaid
-graph LR
-    subgraph "Layer 1"
-        L1["Unit & Integration (make test: In-memory DB, Coverage >= 80%, goleak)"]
-    end
-    subgraph "Layer 2"
-        L2["Standalone SQLite E2E (make sqlite-e2e: No Docker, Auth & Backup/Restore)"]
-    end
-    subgraph "Layer 3"
-        L3["HTMX Frontend E2E (make frontend-e2e: Headless Chrome, Snapshots, HTML Report)"]
-    end
-    subgraph "Layer 4"
-        L4["Docker Compose E2E (make docker-e2e: PostgreSQL, VictoriaMetrics, Grafana)"]
-    end
-
-    L1 --> L2 --> L3 --> L4
-```
+1. **単体テスト (`make test`)**:
+   - 各パッケージで `goleak.VerifyTestMain` による goroutine リーク検査と `-race` 検証を実施。
+   - `internal/service` / `internal/domain` 合計ステートメントカバレッジ 80% 以上を `scripts/check_coverage.sh` で強制。
+2. **Fake 受け入れスモークテスト (`make testacc-fake`)**:
+   - `TESTACC=1 ELB_TEST_USE_FAKE=1` で `tests/acceptance` のテスト配線と全スイート手順を CI 上で毎回検証。
+3. **実 API 受け入れテスト (`make testacc` / `sakura-elb-test run`)**:
+   - さくらのクラウド本番 API に対して実際のエンハンスドロードバランサを作成・設定・証明書登録・ヘルス/接続監視・削除まで一気通貫で検証。

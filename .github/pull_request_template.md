@@ -7,14 +7,14 @@
 
 ## 📦 変更カテゴリ / Change Category
 <!-- 該当するカテゴリにチェックを入れてください。 -->
-- [ ] API / HTTP (internal/web)
-- [ ] データベース (ent スキーマ / Atlas マイグレーション)
-- [ ] CLI (urfave/cli)
-- [ ] セキュリティ (認証 / TLS / ACME)
-- [ ] オブザーバビリティ (slog / OTel / Prometheus)
-- [ ] Terraform / IaC (さくらのクラウド)
+- [ ] CLI (`cmd/sakura-elb-test`)
+- [ ] ELB API テストランナー / 管理 (`internal/service`)
+- [ ] SDK クライアント / 認証 (`internal/client`)
+- [ ] 設定 / ドメイン (`internal/domain`)
+- [ ] 証明書ユーティリティ (`internal/certutil`)
+- [ ] 受け入れテスト (`tests/acceptance`)
 - [ ] CI / CD (GitHub Actions / GoReleaser / tagpr)
-- [ ] AI スキル (.claude/skills)
+- [ ] AI スキル (`.claude/skills`, `.agents/skills`)
 - [ ] ドキュメント / テンプレート
 - [ ] その他
 
@@ -24,13 +24,12 @@
 
 ## 🧪 検証チェックリスト / Verification Checklist
 <!-- 実施した検証にチェックを入れてください。 -->
-- [ ] `make generate` を実行し、`git diff --exit-code` で生成コードに差分がないことを確認した
 - [ ] `make lint` が 0 issues で成功することを確認した
-- [ ] `make test` が全テスト PASS で成功することを確認した
+- [ ] `make test` が全テスト PASS（カバレッジ 80% 以上）で成功することを確認した
+- [ ] `make testacc-fake` が全スイート PASS することを確認した
 - [ ] `make build` が正常に完了することを確認した
 - [ ] `make license-check` でライセンスヘッダーが適切であることを確認した
-- [ ] OpenAPI 変更時: `make openapi-lint` が正常に通過することを確認した
-- [ ] Terraform 変更時: `terraform fmt -check`, `validate`, `tflint`, `tfsec` を確認した
+- [ ] `make vulncheck` で脆弱性がないことを確認した
 - [ ] AI スキル 変更時: `make check` で文法・フロントマターエラーがないことを確認した
 
 ## 🚨 注意事項・懸念点 / Notes & Concerns

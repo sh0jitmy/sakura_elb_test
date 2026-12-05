@@ -1,43 +1,23 @@
 version: 2
-project_name: go_sh0jitmy_template
+project_name: sakura_elb_test
 
 before:
   hooks:
     - go mod tidy
 
 builds:
-  - id: app
-    binary: app
-    main: ./cmd/app
+  - id: sakura-elb-test
+    binary: sakura-elb-test
+    main: ./cmd/sakura-elb-test
     env:
       - CGO_ENABLED=0
     flags:
       - -trimpath
     ldflags:
       - -s -w
-      - -X github.com/shjtmy/go_sh0jitmy_template/internal/version.Version={{.Version}}
-      - -X github.com/shjtmy/go_sh0jitmy_template/internal/version.Commit={{.Commit}}
-      - -X github.com/shjtmy/go_sh0jitmy_template/internal/version.Date={{.Date}}
-    goos:
-      - linux
-      - darwin
-      - windows
-    goarch:
-      - amd64
-      - arm64
-
-  - id: web
-    binary: web
-    main: ./cmd/web
-    env:
-      - CGO_ENABLED=0
-    flags:
-      - -trimpath
-    ldflags:
-      - -s -w
-      - -X github.com/shjtmy/go_sh0jitmy_template/internal/version.Version={{.Version}}
-      - -X github.com/shjtmy/go_sh0jitmy_template/internal/version.Commit={{.Commit}}
-      - -X github.com/shjtmy/go_sh0jitmy_template/internal/version.Date={{.Date}}
+      - -X github.com/sh0jitmy/sakura_elb_test/internal/version.Version={{.Version}}
+      - -X github.com/sh0jitmy/sakura_elb_test/internal/version.Commit={{.Commit}}
+      - -X github.com/sh0jitmy/sakura_elb_test/internal/version.Date={{.Date}}
     goos:
       - linux
       - darwin

@@ -3,7 +3,7 @@ FROM golang:alpine AS builder
 
 WORKDIR /app
 
-RUN apk add --no-cache git gcc musl-dev
+RUN apk add --no-cache git ca-certificates
 
 ENV GOTOOLCHAIN=auto
 
@@ -12,19 +12,16 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/bin/app ./cmd/app
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/bin/web ./cmd/web
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-w -s" -o /app/bin/sakura-elb-test ./cmd/sakura-elb-test
 
 # Runtime container
 FROM alpine:latest
 
-RUN apk add --no-cache ca-certificates tzdata curl
+RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 
-COPY --from=builder /app/bin/app /usr/local/bin/app
-COPY --from=builder /app/bin/web /usr/local/bin/web
+COPY --from=builder /app/bin/sakura-elb-test /usr/local/bin/sakura-elb-test
 
-EXPOSE 8080 3001
-
-ENTRYPOINT ["/usr/local/bin/app", "server"]
+ENTRYPOINT ["/usr/local/bin/sakura-elb-test"]
+CMD ["--help"]
