@@ -2,35 +2,34 @@
 
 ## プロジェクトの概要
 
-このプロジェクトは、Go開発向けのプロダクション品質テンプレートリポジトリです。
-本リポジトリには、開発の品質・設計・セキュリティ・可観測性を向上させるための**日本語カスタムスキル（`.claude/skills/`）**が同梱されています。
+`sakura_elb_test`（`github.com/sh0jitmy/sakura_elb_test`）は、`github.com/sacloud/sacloud-sdk-go` を用いてさくらのクラウド **エンハンスドロードバランサ（ProxyLB）** の実 API 動作を検証する Go テストスイートおよび CLI ツールです。
+本リポジトリには、開発品質・設計・セキュリティを維持するための**日本語カスタムスキル（`.claude/skills/`・38 種）**が同梱されています。
 
-## AIエージェント（Claude Code）への指示
+## AI エージェント（Claude Code）への指示
 
 > [!IMPORTANT]
-> - **スキルの厳格な適用**: 本プロジェクトにおけるコードの実装、設計、リファクタリング、およびコードレビューを行う際は、必ず `.claude/skills/` にある各スキル（`golang-implementation`、`golang-lint-governance`、`golang-modernize`、`architecture-fitness`、`docs-sync`、`golang-htmx-frontend`、`golang-sqlite-governance`、`multi-tier-e2e-testing`、`observability-stack` 等）の指針に準拠してください。
-> - **ドキュメントの常時同期 (`docs-sync`)**: コード・設定・Makefile・API・スキル等を変更した際は、タスク完了前に必ず `docs-sync` スキルに従って変更差分と関連ドキュメント（`README.md`, `docs/architecture.md`, `REQUIREMENTS.md`, `AGENTS.md`, `CLAUDE.md` 等）の乖離を確認・同期してください。
-> - **言語の統一**: コミットメッセージは**英語**、それ以外のPR説明、Issue、およびAIによるレビューレポートは**完全な日本語**で記述してください。
-> - **ライセンスヘッダーの維持**: 新規追加した Go ソースコードには必ず Apache-2.0 ライセンスヘッダーを付与し、`make license-check` をパスさせてください。
+> - **スキルの厳格な適用**: 本プロジェクトにおけるコード実装・設計・レビューでは、`.claude/skills/` の各スキル（`golang-lint-governance`、`golang-e2e-testing`、`golang-modernize`、`architecture-fitness`、`docs-sync` 等）に準拠してください。
+> - **ドキュメントの常時同期 (`docs-sync`)**: コード・設定・Makefile・CI・スキルを変更した際は、タスク完了前に必ず `README.md`、`docs/architecture.md`、`REQUIREMENTS.md`、`AGENTS.md`、`CLAUDE.md` の乖離を確認・同期してください。
+> - **言語の統一**: コミットメッセージは**英語**、PR 説明・Issue・レビューレポートは**完全な日本語**で記述してください。
+> - **ライセンスヘッダーと秘密情報保護**: 新規 Go ファイルには必ず Apache-2.0 ライセンスヘッダーを付与し、`make license-check` をパスさせてください。また、さくらのクラウド認証情報や TLS 秘密鍵をログ・コードへ出力してはなりません。
 
 ## 開発・検証コマンド一覧
 
-### Go開発 & ローカル実行
-- **ローカル一括起動 (API + Web)**: `make run`
+### Go 開発 & テスト
 - **コードフォーマット**: `make fmt`
 - **静的解析の実行**: `make lint`
 - **脆弱性スキャンの実行**: `make vulncheck`
-- **単体テストの実行**: `make test`
-- **マルチバイナリビルド**: `make build`
-- **静的サイト生成 (SSG)**: `make ssg-build`
+- **単体テスト＆カバレッジ検証 (80%以上)**: `make test`
+- **Fake ドライバによる受け入れスモークテスト**: `make testacc-fake`
+- **さくらのクラウド実 API 受け入れテスト**: `make testacc`
+- **CLI バイナリビルド**: `make build`
+- **CLI 経由の実 API テスト実行**: `make run`
+- **残留テスト ELB のドライラン確認**: `make cleanup-elb`
 
-### 多層 E2E テスト
-- **No-Docker SQLite E2E**: `make sqlite-e2e`
-- **スタンドアロン HTMX フロントエンド E2E**: `make frontend-e2e`
-- **Docker Compose フルスタック E2E**: `make docker-e2e`
-- **フルスタックライブデモ**: `make demo`
-
-### 品質・スキル管理タスク
-- **カスタムスキルのインストール**: `make install-all` (Claude & Antigravity)
-- **プロジェクトの要件セルフチェック**: `make self-eval`
+### 品質・リリース・スキル管理
+- **ライセンスヘッダー検証**: `make license-check`
+- **GoReleaser 設定検証**: `make release-check`
+- **GitHub Actions 構文検証**: `make workflow-check`
+- **カスタムスキルのインストール/同期**: `make install-all` (Claude & Antigravity)
+- **プロジェクト要件の自己評価**: `make self-eval`
 - **スキルの構文検証**: `make check`
