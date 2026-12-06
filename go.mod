@@ -3,7 +3,7 @@ module github.com/sh0jitmy/sakura_elb_test
 go 1.27.4
 
 require (
-	github.com/sacloud/sacloud-sdk-go v0.8.0
+	github.com/sacloud/sacloud-sdk-go v0.9.0
 	github.com/stretchr/testify v1.12.1
 	github.com/urfave/cli/v2 v2.27.7
 	go.uber.org/goleak v1.3.0
